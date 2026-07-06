@@ -82,6 +82,11 @@ main = do
           errorWithSingleBlankMarker,
           errorWithBlankAndNormalMarkerInLine,
           errorWithMultilineBlankMarker,
+          errorWithMultilineBlankMarker2,
+          errorWithSingleUnderlineMarker,
+          errorWithUnderlineAndNormalMarkerInLine,
+          errorWithMultilineUnderlineMarker,
+          errorWithMultilineUnderlineMarker2,
           beautifulExample
         ]
       customAnnReports =
@@ -560,4 +565,50 @@ errorWithMultilineBlankMarker =
     Nothing
     "Error with a multiline blank marker"
     [(Position (1, 3) (3, 10) "test.zc", Blank), (Position (3, 0) (3, 10) "test.zc", This "After a multiline blank")]
+    []
+
+errorWithMultilineBlankMarker2 :: Report String
+errorWithMultilineBlankMarker2 =
+  Err
+    Nothing
+    "Error with a multiline blank marker"
+    [ (Position (1, 5) (3, 10) "test.zc", Blank)
+    , (Position (2, 5) (2, 11) "test.zc", Blank)
+    , (Position (2, 15) (2, 24) "test.zc", This "After a multiline blank")
+    ]
+    []
+
+errorWithSingleUnderlineMarker :: Report String
+errorWithSingleUnderlineMarker =
+  Err
+    Nothing
+    "Error with a single underline marker"
+    [(Position (1, 5) (1, 10) "test.zc", Underline)]
+    []
+
+errorWithUnderlineAndNormalMarkerInLine :: Report String
+errorWithUnderlineAndNormalMarkerInLine =
+  Err
+    Nothing
+    "Error with a single underline marker"
+    [(Position (1, 5) (1, 10) "test.zc", Underline), (Position (1, 15) (1, 22) "test.zc", This "After a underline")]
+    []
+
+errorWithMultilineUnderlineMarker :: Report String
+errorWithMultilineUnderlineMarker =
+  Err
+    Nothing
+    "Error with a multiline underline marker"
+    [(Position (1, 3) (3, 10) "test.zc", Underline), (Position (3, 0) (3, 10) "test.zc", This "After a multiline underline")]
+    []
+
+errorWithMultilineUnderlineMarker2 :: Report String
+errorWithMultilineUnderlineMarker2 =
+  Err
+    Nothing
+    "Error with a multiline underline marker"
+    [ (Position (1, 5) (3, 10) "test.zc", Underline)
+    , (Position (2, 5) (2, 11) "test.zc", Underline)
+    , (Position (2, 15) (2, 24) "test.zc", This "After a multiline underline")
+    ]
     []

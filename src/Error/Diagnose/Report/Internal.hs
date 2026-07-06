@@ -111,6 +111,7 @@ instance ToJSON msg => ToJSON (Report msg) where
                               , "kind" .= ("maybe" :: String)
                               ]
                    Blank -> [ "kind" .= ("blank" :: String) ]
+                   Underline -> [ "kind" .= ("underline" :: String) ]
 #endif
 
 -- | The type of markers with abstract message type, shown under code lines.
@@ -123,12 +124,23 @@ data Marker msg
     Maybe msg
   | -- | An empty marker, whose sole purpose is to include a line of code in the report without markers under.
     Blank
+  | -- | An marker that indicates a line of code to be underlined with no comment.
+    Underline
   deriving (Eq, Ord, Functor, Foldable, Traversable)
 
 isBlank :: Marker msg -> Bool
 isBlank = \case
   Blank -> True
   _ -> False
+
+hasMessage :: Marker msg -> Bool
+hasMessage = \case
+  Blank -> False
+  Underline -> False
+  _ -> True
+
+hasNoMessage :: Marker msg -> Bool
+hasNoMessage = not . hasMessage
 
 -- | A note is a piece of information that is found at the end of a report.
 data Note msg
@@ -436,7 +448,7 @@ prettyAllLines files withUnicode isError tabSize leftLen inline multiline lineNu
 
           allMultilineMarkersSpanningLine = flip filter multiline \(Position (bl, _) (el, _) _, _) -> bl < line && el > line
 
-          inSpanOfMultiline = flip any multiline \(Position (bl, _) (el, _) _, _) -> bl <= line && el >= line
+          inSpanOfMultilineWithMessage = flip any multiline \(Position (bl, _) (el, _) _, m) -> hasMessage m && bl <= line && el >= line
 
           colorOfFirstMultilineMarker = maybe id (annotate . markerColor isError . snd) (List.safeHead $ allMultilineMarkersInLine <> allMultilineMarkersSpanningLine)
           -- take the first multiline marker to color the entire line, if there is one
@@ -455,46 +467,54 @@ prettyAllLines files withUnicode isError tabSize leftLen inline multiline lineNu
                 else mempty
             (p@(Position _ (el, _) _), marker) : _ ->
               let hasPredecessor = el == line || maybe False ((/=) p . fst . fst) (List.safeUncons multiline)
+                  endBeforeMessage = el == line && hasNoMessage marker
                in colorOfFirstMultilineMarker
-                    (unicode (bool "+" "|" hasPredecessor ) (bool "╭" "├" hasPredecessor) withUnicode)
+                    (unicode
+                      (bool "+" (bool "|" "+" endBeforeMessage) hasPredecessor)
+                      (bool "╭" (bool "├" "╰" endBeforeMessage) hasPredecessor)
+                      withUnicode)
                     <> annotate (markerColor isError marker) (unicode ">" "┤" withUnicode)
                     <> space
 
           -- we need to remove all blank markers because they are irrelevant to
-          -- the messages display.
+          -- the messages display; underline markers must still be shown
           allInlineMarkersInLine' = filter (not . isBlank . snd) allInlineMarkersInLine
 
           (widths, renderedCode) = getLine_ files (allInlineMarkersInLine <> allMultilineMarkersInLine <> allMultilineMarkersSpanningLine) line tabSize isError
        in ( otherMultilines,
             hardline
-              <> {- (1) -} linePrefix leftLen line withUnicode <+>  additionalPrefix
+              <> {- (1) -} linePrefix leftLen line withUnicode <+> additionalPrefix
               <> renderedCode
-              <> {- (2) -} showAllMarkersInLine (not $ null multiline) inSpanOfMultiline colorOfFirstMultilineMarker withUnicode isError leftLen widths allInlineMarkersInLine'
+              <> {- (2) -} showAllMarkersInLine (not $ null multiline) inSpanOfMultilineWithMessage colorOfFirstMultilineMarker withUnicode isError leftLen widths allInlineMarkersInLine'
               <> showMultiline shouldShowMultiLine multilineEndingOnLine
           )
 
     showMultiline _ [] = mempty
     showMultiline isLastMultiline multiline =
-      let colorOfFirstMultilineMarker = markerColor isError . snd <$> List.safeHead multiline
-          -- take the color of the last multiline marker in case we need to add additional bars
+      case filter (hasMessage . snd) multiline of
+        [] -> mempty
+        multilineWithMessages ->
+          let colorOfFirstMultilineMarker = markerColor isError . snd <$> List.safeHead multilineWithMessages
+              -- take the color of the first multiline marker that has a message
 
-          prefix = space <> dotPrefix leftLen withUnicode <> space
+              prefix = space <> dotPrefix leftLen withUnicode <> space
 
-          prefixWithBar color = prefix <> maybe id annotate color (unicode "| " "│ " withUnicode)
+              prefixWithBar color = prefix <> maybe id annotate color (unicode "| " "│ " withUnicode)
 
-          showMultilineMarkerMessage (_, Blank) _ = mempty
-          showMultilineMarkerMessage (_, marker) isLast =
-            annotate (markerColor isError marker) $
-              ( if isLast && isLastMultiline
-                  then unicode "`- " "╰╸ " withUnicode
-                  else unicode "|- " "├╸ " withUnicode
-              )
-                <> replaceLinesWith (if isLast then prefix <> "   " else prefixWithBar (Just $ markerColor isError marker) <> space) 0 (annotated $ markerMessage marker)
+              showMultilineMarkerMessage (_, Blank) _ = mempty
+              showMultilineMarkerMessage (_, Underline) _ = mempty
+              showMultilineMarkerMessage (_, marker) isLast =
+                annotate (markerColor isError marker) $
+                  ( if isLast && isLastMultiline
+                      then unicode "`- " "╰╸ " withUnicode
+                      else unicode "|- " "├╸ " withUnicode
+                  )
+                    <> replaceLinesWith (if isLast then prefix <> "   " else prefixWithBar (Just $ markerColor isError marker) <> space) 0 (annotated $ markerMessage marker)
 
-          showMultilineMarkerMessages [] = []
-          showMultilineMarkerMessages [m] = [showMultilineMarkerMessage m True]
-          showMultilineMarkerMessages (m : ms) = showMultilineMarkerMessage m False : showMultilineMarkerMessages ms
-       in hardline <> prefixWithBar colorOfFirstMultilineMarker <> hardline <> prefix <> fold (List.intersperse (hardline <> prefix) $ showMultilineMarkerMessages multiline)
+              showMultilineMarkerMessages [] = []
+              showMultilineMarkerMessages [m] = [showMultilineMarkerMessage m True]
+              showMultilineMarkerMessages (m : ms) = showMultilineMarkerMessage m False : showMultilineMarkerMessages ms
+           in hardline <> prefixWithBar colorOfFirstMultilineMarker <> hardline <> prefix <> fold (List.intersperse (hardline <> prefix) $ showMultilineMarkerMessages multilineWithMessages)
 
 -- |
 getLine_ ::
@@ -539,14 +559,15 @@ getLine_ files markers line (TabSize tabSize) isError =
 -- |
 showAllMarkersInLine :: Bool -> Bool -> (Doc (Annotation ann) -> Doc (Annotation ann)) -> WithUnicode -> Bool -> Int -> WidthTable -> [(Position, Marker (Doc ann))] -> Doc (Annotation ann)
 showAllMarkersInLine _ _ _ _ _ _ _ [] = mempty
-showAllMarkersInLine hasMultilines inSpanOfMultiline colorMultilinePrefix withUnicode isError leftLen widths ms =
+showAllMarkersInLine hasMultilines inSpanOfMultilineWithMessage colorMultilinePrefix withUnicode isError leftLen widths ms =
   let maxMarkerColumn = snd $ end $ fst $ List.last $ List.sortOn (snd . end . fst) ms
       specialPrefix
-        | inSpanOfMultiline = colorMultilinePrefix (unicode "| " "│ " withUnicode) <> space
+        | inSpanOfMultilineWithMessage = colorMultilinePrefix (unicode "| " "│ " withUnicode) <> space
         | hasMultilines = colorMultilinePrefix "  " <> space
         | otherwise = mempty
+      withMessages = filter (hasMessage . snd) ms
    in -- get the maximum end column, so that we know when to stop looking for other markers on the same line
-      hardline <+> dotPrefix leftLen withUnicode <+> (if List.null ms then mempty else specialPrefix <> showMarkers 1 maxMarkerColumn <> showMessages specialPrefix ms maxMarkerColumn)
+      hardline <+> dotPrefix leftLen withUnicode <+> (if List.null ms then mempty else specialPrefix <> showMarkers 1 maxMarkerColumn <> showMessages specialPrefix withMessages maxMarkerColumn)
   where
     widthAt i = 0 `fromMaybe` safeArrayIndex i widths
     widthsBetween start end =
@@ -563,7 +584,9 @@ showAllMarkersInLine hasMultilines inSpanOfMultiline colorMultilinePrefix withUn
                 annotate
                   (markerColor isError marker)
                   ( if snd begin == n
-                      then unicode "^" "┬" withUnicode <> fold (replicate (widthAt n - 1) (unicode "-" "─" withUnicode))
+                      then case marker of
+                        Underline -> fold (replicate (widthAt n) (unicode "-" "─" withUnicode))
+                        _ -> unicode "^" "┬" withUnicode <> fold (replicate (widthAt n - 1) (unicode "-" "─" withUnicode))
                       else fold (replicate (widthAt n) (unicode "-" "─" withUnicode))
                   )
                   <> showMarkers (n + 1) lineLen
@@ -571,7 +594,7 @@ showAllMarkersInLine hasMultilines inSpanOfMultiline colorMultilinePrefix withUn
     showMessages specialPrefix ms lineLen = case List.safeUncons ms of
       Nothing -> mempty -- no more messages to show
       Just ((Position b@(_, bc) _ _, msg), pipes) ->
-        let filteredPipes = filter (uncurry (&&) . bimap ((/= b) . begin) (not . isBlank)) pipes
+        let filteredPipes = filter ((/= b) . begin . fst) pipes
             -- record only the pipes corresponding to markers on different starting positions
             nubbedPipes = List.nubBy ((==) `on` (begin . fst)) filteredPipes
             -- and then remove all duplicates
@@ -668,6 +691,7 @@ markerColor isError (This _) = ThisColor isError
 markerColor _ (Where _) = WhereColor
 markerColor _ (Maybe _) = MaybeColor
 markerColor _ Blank = CodeStyle -- we take the same color as the code, for it to be invisible
+markerColor isError Underline = UnderlineColor isError
 {-# INLINE markerColor #-}
 
 -- | Retrieves the message held by a marker.
@@ -676,6 +700,7 @@ markerMessage (This m) = m
 markerMessage (Where m) = m
 markerMessage (Maybe m) = m
 markerMessage Blank = undefined
+markerMessage Underline = undefined
 {-# INLINE markerMessage #-}
 
 -- | Pretty prints all hints.

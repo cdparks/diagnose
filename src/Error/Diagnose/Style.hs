@@ -50,6 +50,10 @@ data Annotation a
     MaybeColor
   | -- | The color of 'Error.Diagnose.Report.Where' markers.
     WhereColor
+  | -- | The color of 'Error.Diagnose.Report.Underline' markers, depending on whether the report is
+    --   an error report or a warning report.
+    UnderlineColor
+      Bool
   | -- | The color for hints.
     --
     --   Note that the beginning @Hint:@ text will always be in bold.
@@ -102,6 +106,7 @@ defaultStyle = \case
     ThisColor isError -> color if isError then Red else Yellow
     MaybeColor -> color Magenta
     WhereColor -> colorDull Blue
+    UnderlineColor isError -> color if isError then Red else Yellow
     HintColor -> color Cyan
     FileColor -> bold <> colorDull Green
     RuleColor -> bold <> color Black
